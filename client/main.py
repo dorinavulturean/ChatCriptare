@@ -44,6 +44,7 @@ class Client:
         self.members_waiter = None  # Future pentru raspunsul MEMBERS
         self.sessions = {}  # nume -> PeerSession (chei efemere)
         self.handshakes = {}  # nume -> Future (handshake in curs)
+        self.last_fs_msg = None
 
     async def send(self, msg):
         self.writer.write(pack(msg))
@@ -193,10 +194,20 @@ class Client:
                     elif self.members_waiter is not None and reason == "nu esti in camera":
                         if not self.members_waiter.done():
                             self.members_waiter.set_result(None)
-                    elif self.handshakes and reason == "utilizator offline":
-                        fut = next(iter(self.handshakes.values()))
-                        if not fut.done():
-                            fut.set_result(False)
+                    elif reason == "utilizator offline":
+                        if self.handshakes:
+                            fut = next(iter(self.handshakes.values()))
+                            if not fut.done():
+                                fut.set_result(False)
+                        elif self.last_fs_msg is not None:
+                            peer, text = self.last_fs_msg
+                            self.last_fs_msg = None
+                            self.sessions.pop(peer, None)
+                            key = self.keys.get(peer)
+                            if key is not None:
+                                ciphertext = encrypt(text, self.private, key)
+                                await self.send({"type": "MSG", "to": peer, "ciphertext": ciphertext})
+                                print(f"[tu -> {peer}] {text} (offline)")
                     else:
                         print("[eroare]", reason)
         except (asyncio.IncompleteReadError, ConnectionError, ValueError):
@@ -216,13 +227,15 @@ class Client:
             ok = await self.handshake(to, session)
         if ok:
             ciphertext = session.encrypt(text)
-            note = ""
+            self.last_fs_msg = (to, text)
+            await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
+            print(f"[tu -> {to}] {text}")
         else:
             self.sessions.pop(to, None)
+            self.last_fs_msg = None
             ciphertext = encrypt(text, self.private, key)
-            note = " (fara forward secrecy: destinatarul nu e disponibil)"
-        await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
-        print(f"[tu -> {to}] {text}{note}")
+            await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
+            print(f"[tu -> {to}] {text} (offline)")
 
     async def get_members(self, room):
         fut = asyncio.get_running_loop().create_future()

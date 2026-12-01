@@ -102,7 +102,7 @@ async def handle_client(reader, writer):
                         continue
                     except (ConnectionError, TimeoutError):
                         pass
-                if ciphertext.startswith(("eph1:", "eph2:")):
+                if ciphertext.startswith(("eph1:", "eph2:", "fs1:")):
                     await send(writer, {"type": "ERROR", "reason": "utilizator offline"})
                     continue
                 if storage.get_key(to) is None:
