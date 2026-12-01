@@ -5,7 +5,14 @@ import threading
 from nacl.exceptions import CryptoError
 
 from client.keystore import check_known, load_or_create, trust_key
-from common.crypto import PeerSession, decrypt, encrypt, fingerprint, pub_from_str, pub_to_str
+from common.crypto import (
+    PeerSession,
+    decrypt,
+    encrypt,
+    fingerprint,
+    pub_from_str,
+    pub_to_str,
+)
 from common.protocol import pack, unpack
 
 HOST = "localhost"

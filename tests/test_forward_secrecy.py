@@ -55,7 +55,7 @@ def test_mesaj_modificat_este_respins():
 
 
 def test_anunt_de_la_impostor_este_respins():
-    a, b, _, _ = make_pair()
+    _, b, _, _ = make_pair()
     atacator_priv, _ = generate_keypair()
     impostor = PeerSession(atacator_priv, b.my_identity.public_key)
     with pytest.raises(CryptoError):
