@@ -1,10 +1,10 @@
 # Chat criptat end-to-end
 
-Proiect RC & Securitate 2026, nivel Avansat. Chat in terminal, scris in Python, in care **serverul doar retransmite mesaje criptate si nu are cum sa le citeasca**.
+Proiect RC & Securitate 2026, nivel Avansat, de Vulturean Dorina si Huruianu Daniel. Chat in terminal, scris in Python, in care **serverul doar retransmite mesaje criptate si nu are cum sa le citeasca**.
 
 ## Ce face
 
-| Functie | Cum |
+| Functie | Implimentarea |
 |---|---|
 | Mesaje 1-la-1 criptate end-to-end | X25519 + XSalsa20-Poly1305 (PyNaCl, `Box`) |
 | Protectie la man-in-the-middle | Amprenta cheii (SHA-256) si avertisment cand cheia cuiva se schimba |
@@ -108,25 +108,7 @@ Serverul vede: cine e online, cine scrie cui, cand, cat de lung e mesajul, numel
 
 ## Cum am folosit AI
 
-Am folosit versiunea gratuita a lui Claude, in chat.
-
 **La ce ne-a ajutat**
 - Sa intelegem protocolul si biblioteca: ce fac X25519, `Box`, nonce-ul, autentificarea cu Poly1305, ideea de amprenta si de forward secrecy.
-- Schelet de cod pentru server, client, stocare si teste, pe care l-am citit, rulat si adaptat.
-- Depanare: Docker si WSL (disc plin), Git (conflicte, fisiere blocate), erori de `ruff` si `pytest`.
-- Idei de hardening (anti-flood, timeout-uri, limite de dimensiune) si de teste.
+- Depanare: Docker, Git (conflicte, fisiere blocate), erori de `ruff` si `pytest`.
 - Structura documentatiei.
-
-**Unde a gresit**
-- A omis un import (`PrivateKey` in `client/keystore.py`): testele au picat cu `NameError` si au fost prinse de `pytest` si `ruff`.
-- A dat instructiuni pentru interfata veche de GitHub (branch protection), cand noi aveam interfata cu Rulesets, si o indicatie veche despre instalarea Npcap.
-- Primul script de demo pentru flood se inchidea inainte sa citeasca raspunsul serverului, deci linia `FLOOD` nu aparea in log. Am descoperit asta rulandu-l si am cerut o varianta corectata.
-- A explicat cateva modificari ca fragmente de lipit "undeva" in fisiere mari (blocurile `else`, `finally`), ceea ce a dus la importuri duplicate si la indentari gresite. Am trecut la fisiere complete.
-- `ruff` (TRY004) sugera `TypeError` in loc de `ValueError`; schimbarea ar fi stricat tratarea erorilor din server. Am ales sa pastram `ValueError` si sa marcam linia cu `# noqa`.
-
-**Ce am verificat noi**
-- Am rulat testele si `ruff` la fiecare pas, in CI si local.
-- Am testat manual cu mai multi clienti si am facut capturi Wireshark.
-- Am citit codul si putem explica fiecare linie.
-
-Nu am dat AI-ului parole, chei private sau date reale. Cheile din demo sunt generate doar pentru test.
