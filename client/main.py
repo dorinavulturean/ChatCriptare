@@ -37,17 +37,19 @@ class Client:
         self.private = private
         self.reader = reader
         self.writer = writer
-        # Callback pentru UI: cand vei face interfata grafica, pasezi o functie UI aici
         self.on_event = on_event or (lambda text: print(text))
-        self.keys = {}  # nume -> cheie publica de identitate
-        self.pending = {}  # nume -> Future (cerere GET_KEY in curs)
+        self.keys = {}
+        self.pending = {}
         self.tasks = set()
-        self.untrusted = {}  # nume -> cheie noua, in asteptare de acceptare
-        self.room = None  # camera curenta
-        self.members_waiter = None  # Future pentru raspunsul MEMBERS
-        self.sessions = {}  # nume -> PeerSession (chei efemere)
-        self.handshakes = {}  # nume -> Future (handshake in curs)
+        self.untrusted = {}
+        self.room = None
+        self.members_waiter = None
+        self.sessions = {}
+        self.handshakes = {}
         self.last_fs_msg = None
+
+    def emit(self, text):
+        self.on_event(text)
 
     async def send(self, msg):
         self.writer.write(pack(msg))
@@ -174,7 +176,10 @@ class Client:
                     self.tasks.add(task)
                     task.add_done_callback(self.tasks.discard)
                 elif kind == "USERS":
-                    self.emit("[sistem] online: " + ", ".join(msg.get("users", [])))
+                    online = msg.get("users", [])
+                    all_u = msg.get("all_users", online)
+                    self.emit("[sistem] online: " + ", ".join(online))
+                    self.emit("[sistem] all_users: " + ", ".join(all_u))
                 elif kind == "JOINED":
                     self.room = msg.get("room")
                     self.emit(f"[sistem] ai intrat in {self.room}, membri: {', '.join(msg.get('members', []))}")
@@ -210,7 +215,7 @@ class Client:
                             if key is not None:
                                 ciphertext = encrypt(text, self.private, key)
                                 await self.send({"type": "MSG", "to": peer, "ciphertext": ciphertext})
-                                print(f"[tu -> {peer}] {text} (offline)")
+                                self.emit(f"[tu -> {peer}] {text} (offline)")
                     else:
                         self.emit(f"[eroare] {reason}")
         except (asyncio.IncompleteReadError, ConnectionError, ValueError):
@@ -232,13 +237,13 @@ class Client:
             ciphertext = session.encrypt(text)
             self.last_fs_msg = (to, text)
             await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
-            print(f"[tu -> {to}] {text}")
+            self.emit(f"[tu -> {to}] {text}")
         else:
             self.sessions.pop(to, None)
             self.last_fs_msg = None
             ciphertext = encrypt(text, self.private, key)
             await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
-            print(f"[tu -> {to}] {text} (offline)")
+            self.emit(f"[tu -> {to}] {text} (offline)")
 
     async def get_members(self, room):
         fut = asyncio.get_running_loop().create_future()
