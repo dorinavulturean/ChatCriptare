@@ -92,7 +92,15 @@ async def handle_client(reader, writer):
                 break
             kind = msg.get("type")
             if kind == "LIST":
-                await send(writer, {"type": "USERS", "users": sorted(clients)})
+                all_registered = sorted(set(storage.keys.keys()) | set(storage.passwords.keys()))
+                await send(
+                    writer,
+                    {
+                        "type": "USERS",
+                        "users": sorted(clients),
+                        "all_users": all_registered,
+                    },
+                )
             elif kind == "GET_KEY":
                 target = msg.get("name")
                 pub = storage.get_key(target) if isinstance(target, str) else None
