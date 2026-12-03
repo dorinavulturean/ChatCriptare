@@ -1,69 +1,102 @@
 import base64
 import json
+import os
 import re
 from pathlib import Path
 
+from nacl.exceptions import CryptoError
 from nacl.public import PrivateKey
+from nacl.secret import SecretBox
+
+from common.crypto import pub_to_str
 
 DEFAULT_DIR = Path.home() / ".e2echat"
+NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
+MAX_HISTORY_PER_CHAT = 200
 
 
-def load_or_create(name, base_dir=None):
-    """Incarca cheia privata a utilizatorului sau o creeaza la prima rulare."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
+def _user_dir(name: str, base_dir: Path | None = None) -> Path:
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ValueError("nume invalid")
+    root = Path(base_dir) if base_dir is not None else DEFAULT_DIR
+    d = root / name
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
-    folder = Path(base_dir or DEFAULT_DIR) / name
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "private.key"
 
-    if path.exists():
-        return PrivateKey(base64.b64decode(path.read_text().strip()))
-
-    private = PrivateKey.generate()
-    path.write_text(base64.b64encode(bytes(private)).decode("ascii"))
+def load_or_create(name: str, base_dir: Path | None = None) -> PrivateKey:
+    d = _user_dir(name, base_dir)
+    key_file = d / "private.key"
+    if key_file.exists():
+        raw = base64.b64decode(key_file.read_text(encoding="ascii").strip())
+        return PrivateKey(raw)
+    priv = PrivateKey.generate()
+    key_file.write_text(base64.b64encode(bytes(priv)).decode("ascii"), encoding="ascii")
     try:
-        path.chmod(0o600)
+        os.chmod(key_file, 0o600)
     except OSError:
         pass
-    return private
-
-def _known_path(name, base_dir=None):
-    return Path(base_dir or DEFAULT_DIR) / name / "known_keys.json"
+    return priv
 
 
-def _load_known(name, base_dir=None):
-    path = _known_path(name, base_dir)
-    if not path.exists():
+def check_known(name: str, peer: str, pub_b64: str, base_dir: Path | None = None) -> str:
+    d = _user_dir(name, base_dir)
+    known_file = d / "known_keys.json"
+    known = {}
+    if known_file.exists():
+        try:
+            known = json.loads(known_file.read_text(encoding="utf-8"))
+        except ValueError:
+            known = {}
+    if peer not in known:
+        known[peer] = pub_b64
+        known_file.write_text(json.dumps(known, indent=2), encoding="utf-8")
+        return "new"
+    if known[peer] == pub_b64:
+        return "same"
+    return "changed"
+
+
+def trust_key(name: str, peer: str, pub_b64: str, base_dir: Path | None = None) -> None:
+    d = _user_dir(name, base_dir)
+    known_file = d / "known_keys.json"
+    known = {}
+    if known_file.exists():
+        try:
+            known = json.loads(known_file.read_text(encoding="utf-8"))
+        except ValueError:
+            known = {}
+    known[peer] = pub_b64
+    known_file.write_text(json.dumps(known, indent=2), encoding="utf-8")
+
+
+def save_history(name: str, private: PrivateKey, conversations: dict, base_dir: Path | None = None) -> None:
+    """Salveaza istoricul conversatiilor criptat local cu cheia privata a utilizatorului."""
+    d = _user_dir(name, base_dir)
+    hist_file = d / "history.enc"
+    trimmed = {
+        k: msgs[-MAX_HISTORY_PER_CHAT:]
+        for k, msgs in conversations.items()
+        if k != "__global__" and msgs
+    }
+    raw = json.dumps(trimmed, ensure_ascii=False).encode("utf-8")
+    box = SecretBox(bytes(private))
+    encrypted = box.encrypt(raw)
+    hist_file.write_bytes(encrypted)
+
+
+def load_history(name: str, private: PrivateKey, base_dir: Path | None = None) -> dict:
+    """Incarca si decripteaza istoricul local al conversatiilor."""
+    d = _user_dir(name, base_dir)
+    hist_file = d / "history.enc"
+    if not hist_file.exists():
         return {}
     try:
-        return json.loads(path.read_text())
-    except ValueError:
-        return {}
-
-
-def _save_known(name, known, base_dir=None):
-    path = _known_path(name, base_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(known, indent=2))
-
-
-def check_known(name, peer, pubkey_str, base_dir=None):
-    """Compara cheia primita cu cea salvata. Intoarce 'new', 'same' sau 'changed'.
-
-    La prima intalnire ('new') cheia se salveaza. La 'changed' NU se modifica nimic.
-    """
-    known = _load_known(name, base_dir)
-    old = known.get(peer)
-    if old is None:
-        known[peer] = pubkey_str
-        _save_known(name, known, base_dir)
-        return "new"
-    return "same" if old == pubkey_str else "changed"
-
-
-def trust_key(name, peer, pubkey_str, base_dir=None):
-    """Acceptarea explicita a unei chei noi (dupa verificarea amprentei)."""
-    known = _load_known(name, base_dir)
-    known[peer] = pubkey_str
-    _save_known(name, known, base_dir)
+        box = SecretBox(bytes(private))
+        raw = box.decrypt(hist_file.read_bytes())
+        data = json.loads(raw.decode("utf-8"))
+        if isinstance(data, dict):
+            return {k: [tuple(item) for item in v] for k, v in data.items() if isinstance(v, list)}
+    except (CryptoError, ValueError, OSError):
+        pass
+    return {}

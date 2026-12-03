@@ -3,6 +3,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
+from client.keystore import load_history, save_history
 from client.main import PORT, connect_and_auth
 from common.crypto import fingerprint
 
@@ -162,8 +163,8 @@ class ModernChatUI:
         self.auth_error.config(text="Se conectează la server...", fg="#f9e2af")
 
         self._run_async(
-         connect_and_auth(host, PORT, mode, user, pwd),
-         on_done=self._on_auth_finished,
+            connect_and_auth(host, PORT, mode, user, pwd),
+            on_done=self._on_auth_finished,
         )
 
     def _on_auth_finished(self, fut):
@@ -174,6 +175,9 @@ class ModernChatUI:
         except Exception as e:
             self.auth_error.config(text=f"Eroare: {e}", fg="#ff6b6b")
             return
+
+        # Incarcam istoricul criptat salvat local pentru acest utilizator
+        self.conversations = load_history(self.client.name, self.client.private)
 
         self.auth_container.destroy()
         self._build_main_screen()
@@ -205,7 +209,6 @@ class ModernChatUI:
         fp_me = fingerprint(self.client.private.public_key)[:19] + "..."
         tk.Label(me_box, text=f"ID: {fp_me}", font=("Consolas", 8), fg=TEXT_MUTED, bg=BG_DARK).pack(anchor="w")
 
-        # Sectiune Toți Utilizatorii (Online + Offline)
         hdr_u = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=12, pady=8)
         hdr_u.pack(fill="x", pady=(8, 0))
         tk.Label(
@@ -226,7 +229,6 @@ class ModernChatUI:
         self.users_list_frame = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=8)
         self.users_list_frame.pack(fill="x", pady=(0, 12))
 
-        # Sectiune Camera de Grup
         hdr_g = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=12, pady=6)
         hdr_g.pack(fill="x")
         tk.Label(hdr_g, text="CAMERE DE GRUP", font=("Segoe UI", 8, "bold"), fg=TEXT_MUTED, bg=BG_SIDEBAR).pack(
@@ -247,7 +249,6 @@ class ModernChatUI:
         self.rooms_list_frame = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=8)
         self.rooms_list_frame.pack(fill="x")
 
-        # --- ZONA DREAPTA ---
         right_area = tk.Frame(self.main_container, bg=BG_CHAT)
         right_area.pack(side="right", fill="both", expand=True)
 
@@ -321,7 +322,7 @@ class ModernChatUI:
         ).pack(side="right")
 
         self._rebuild_sidebar_lists()
-        self._render_system_notice("Conectat! Apasă pe orice utilizator din stânga (online sau offline) pentru a scrie.")
+        self._render_system_notice("Conectat! Apasă pe orice utilizator din stânga pentru a vedea istoricul și a scrie.")
 
     def _make_top_btn(self, parent, text, cmd, bg=BG_HOVER):
         tk.Button(
@@ -347,9 +348,7 @@ class ModernChatUI:
         for w in self.users_list_frame.winfo_children():
             w.destroy()
 
-        # Combinam lista completa din baza de date cu cei online, excluzandu-ne pe noi
         combined = sorted((set(self.all_users) | set(self.online_users)) - {self.client.name})
-        # Sortam: intai cei online, apoi cei offline
         combined.sort(key=lambda u: (u not in self.online_users, u.lower()))
 
         if not combined:
@@ -545,11 +544,13 @@ class ModernChatUI:
         kind = "warn" if ("[ATENTIE]" in raw or "[eroare]" in raw or "respins" in raw) else "sys"
         self._add_message(self.active_target, kind, "Securitate", raw)
 
-    # ==================== DESENARE BULE DE CHAT ====================
+    # ==================== DESENARE BULE DE CHAT & PERSISTENTA ====================
 
     def _add_message(self, conv_key, sender_type, sender_label, text):
         key = conv_key or "__global__"
         self.conversations.setdefault(key, []).append((sender_type, sender_label, text))
+        if self.client and key != "__global__" and sender_type in ("me", "peer"):
+            save_history(self.client.name, self.client.private, self.conversations)
         if key == (self.active_target or "__global__"):
             self._render_bubble(sender_type, sender_label, text)
 
@@ -565,6 +566,8 @@ class ModernChatUI:
             self._render_bubble(stype, slabel, txt)
 
     def _render_system_notice(self, text):
+        if not hasattr(self, "messages_frame"):
+            return
         lbl = tk.Label(
             self.messages_frame,
             text=text,
@@ -631,6 +634,7 @@ class ModernChatUI:
 
     def on_close(self):
         if self.client:
+            save_history(self.client.name, self.client.private, self.conversations)
             self.client.writer.close()
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.root.destroy()
