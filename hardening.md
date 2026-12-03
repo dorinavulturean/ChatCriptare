@@ -60,17 +60,3 @@ Dupa 10 secunde, logul arata `TIMEOUT None`.
 - [ ] Forward secrecy si pentru grup si pentru mesajele offline
 
 Cele nebifate sunt limitari cunoscute, descrise in `docs/design.md`.
-
-## 4. Bug bounty
-
-Vulnerabilitatile raportate de alte echipe si ce am reparat:
-
-| Raport | Gravitate | Ce am facut | PR |
-|---|---|---|---|
-| (se completeaza dupa bug bounty) | | | |
-
-Vulnerabilitatile pe care le-am raportat noi altor echipe:
-
-| Echipa / proiect | Descriere | Gravitate |
-|---|---|---|
-| (se completeaza dupa bug bounty) | | |

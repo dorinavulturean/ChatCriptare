@@ -49,9 +49,6 @@ class Client:
         self.handshakes = {}  # nume -> Future (handshake in curs)
         self.last_fs_msg = None
 
-    def emit(self, text):
-        self.on_event(text)
-
     async def send(self, msg):
         self.writer.write(pack(msg))
         await self.writer.drain()
@@ -213,7 +210,7 @@ class Client:
                             if key is not None:
                                 ciphertext = encrypt(text, self.private, key)
                                 await self.send({"type": "MSG", "to": peer, "ciphertext": ciphertext})
-                                self.emit(f"[tu -> {peer}] {text} (offline)")
+                                print(f"[tu -> {peer}] {text} (offline)")
                     else:
                         self.emit(f"[eroare] {reason}")
         except (asyncio.IncompleteReadError, ConnectionError, ValueError):
@@ -235,13 +232,13 @@ class Client:
             ciphertext = session.encrypt(text)
             self.last_fs_msg = (to, text)
             await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
-            self.emit(f"[tu -> {to}] {text}")
+            print(f"[tu -> {to}] {text}")
         else:
             self.sessions.pop(to, None)
             self.last_fs_msg = None
             ciphertext = encrypt(text, self.private, key)
             await self.send({"type": "MSG", "to": to, "ciphertext": ciphertext})
-            self.emit(f"[tu -> {to}] {text} (offline)")
+            print(f"[tu -> {to}] {text} (offline)")
 
     async def get_members(self, room):
         fut = asyncio.get_running_loop().create_future()
