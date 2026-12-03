@@ -10,7 +10,7 @@ from server.storage import Storage
 HOST = "0.0.0.0"
 PORT = 9000
 
-REGISTER_TIMEOUT = 10  # secunde pana la primul mesaj (REGISTER)
+REGISTER_TIMEOUT = 15  # secunde pana la primul mesaj (REGISTER / LOGIN)
 IDLE_TIMEOUT = 300  # secunde fara niciun mesaj
 SEND_TIMEOUT = 5  # secunde pentru a trimite catre un client lent
 RATE = 5.0  # mesaje pe secunda, in medie
@@ -43,26 +43,38 @@ async def handle_client(reader, writer):
     limiter = RateLimiter(RATE, BURST)
     try:
         msg = await asyncio.wait_for(unpack(reader), REGISTER_TIMEOUT)
+        auth_type = msg.get("type")
         wanted = msg.get("name")
+        password = msg.get("password", "")
         pubkey = msg.get("pubkey", "")
-        if msg.get("type") != "REGISTER" or not isinstance(wanted, str):
-            await send(writer, {"type": "ERROR", "reason": "trebuie REGISTER"})
+
+        if auth_type not in ("REGISTER", "LOGIN") or not isinstance(wanted, str):
+            await send(writer, {"type": "ERROR", "reason": "trebuie REGISTER sau LOGIN"})
             return
         if not NAME_RE.fullmatch(wanted) or not isinstance(pubkey, str) or len(pubkey) > 200:
             await send(writer, {"type": "ERROR", "reason": "nume sau cheie invalida"})
             return
         if wanted in clients:
-            await send(writer, {"type": "ERROR", "reason": "nume deja folosit"})
+            await send(writer, {"type": "ERROR", "reason": "utilizator deja conectat"})
             return
         if len(clients) >= MAX_CLIENTS:
             await send(writer, {"type": "ERROR", "reason": "server plin"})
+            return
+
+        if auth_type == "REGISTER":
+            ok, reason = storage.register_user(wanted, password, pubkey)
+        else:
+            ok, reason = storage.verify_login(wanted, password)
+
+        if not ok:
+            await send(writer, {"type": "ERROR", "reason": reason})
             return
 
         name = wanted
         clients[name] = (writer, pubkey)
         storage.set_key(name, pubkey)
         await send(writer, {"type": "OK"})
-        log.info("REGISTER %s", name)
+        log.info("%s %s", auth_type, name)
 
         # livreaza mesajele primite cat timp era offline
         for item in storage.pending(name):
@@ -111,7 +123,7 @@ async def handle_client(reader, writer):
                     log.info("QUEUE %s -> %s len=%d", name, to, len(ciphertext))
                     await send(writer, {"type": "QUEUED", "to": to})
                 else:
-                    await send(writer, {"type": "ERROR", "reason": "cutia postala e plina"})   
+                    await send(writer, {"type": "ERROR", "reason": "cutia postala e plina"})
             elif kind == "JOIN":
                 room = str(msg.get("room", ""))
                 if not NAME_RE.fullmatch(room):
